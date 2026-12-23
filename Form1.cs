@@ -8,6 +8,11 @@ public partial class Form1 : Form
     private MenuStrip menuStrip;
     private string? currentFilePath = null;
 
+    // Фільтри для діалогів відкриття та збереження
+    private const string TxtFilter = "Text files (*.txt)|*.txt";
+    private const string HtmlFilter = "HTML files (*.html;*.htm)|*.html;*.htm";
+    private const string BinFilter = "Binary files (*.bin)|*.bin";
+
     public Form1()
     {
         this.Text = "Notepad";
@@ -88,14 +93,16 @@ public partial class Form1 : Form
     private void OpenFile()
     {
         using var dialog = new OpenFileDialog();
-        dialog.Filter = "Text files (*.txt)|*.txt";
-        dialog.Title = "Select a text file";
+        dialog.Filter = "All supported (*.txt;*.html;*.htm;*.bin)|*.txt;*.html;*.htm;*.bin|"
+            + $"{TxtFilter}|{HtmlFilter}|{BinFilter}";
+        dialog.Title = "Select a file";
 
         if (dialog.ShowDialog() != DialogResult.OK) return;
 
         try
         {
-            editorTextBox.Text = File.ReadAllText(dialog.FileName);
+            ILoader loader = FactoryProvider.GetFactory(dialog.FileName).CreateLoader();
+            editorTextBox.Text = loader.Load(dialog.FileName);
             currentFilePath = dialog.FileName;
             this.Text = "Notepad - " + Path.GetFileName(currentFilePath);
         }
@@ -119,8 +126,19 @@ public partial class Form1 : Form
     private void SaveFileAs()
     {
         using var dialog = new SaveFileDialog();
-        dialog.Filter = "Text files (*.txt)|*.txt";
+        dialog.Filter = $"{TxtFilter}|{HtmlFilter}|{BinFilter}";
         dialog.Title = "Save file";
+        if (currentFilePath != null)
+        {
+            // Пропонуємо поточну назву та формат
+            dialog.FileName = Path.GetFileName(currentFilePath);
+            dialog.FilterIndex = Path.GetExtension(currentFilePath).ToLowerInvariant() switch
+            {
+                ".html" or ".htm" => 2,
+                ".bin" => 3,
+                _ => 1
+            };
+        }
 
         if (dialog.ShowDialog() != DialogResult.OK) return;
 
@@ -135,7 +153,8 @@ public partial class Form1 : Form
     {
         try
         {
-            File.WriteAllText(path, editorTextBox.Text);
+            ISaver saver = FactoryProvider.GetFactory(path).CreateSaver();
+            saver.Save(path, editorTextBox.Text);
             return true;
         }
         catch (Exception ex)
