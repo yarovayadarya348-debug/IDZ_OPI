@@ -7,8 +7,9 @@ public partial class Form1 : Form
     private TextBox editorTextBox;
     private MenuStrip menuStrip;
     private string? currentFilePath = null;
+    private readonly DocumentSubject document = new();
+    private bool isLoading;
 
-    // Фільтри для діалогів відкриття та збереження
     private const string TxtFilter = "Text files (*.txt)|*.txt";
     private const string HtmlFilter = "HTML files (*.html;*.htm)|*.html;*.htm";
     private const string BinFilter = "Binary files (*.bin)|*.bin";
@@ -18,7 +19,6 @@ public partial class Form1 : Form
         this.Text = "Notepad";
         this.ClientSize = new Size(800, 450);
 
-        // Поле редагування тексту
         editorTextBox = new TextBox();
         editorTextBox.Multiline = true;
         editorTextBox.ScrollBars = ScrollBars.Vertical;
@@ -26,10 +26,8 @@ public partial class Form1 : Form
         editorTextBox.Dock = DockStyle.Fill;
         editorTextBox.HideSelection = false;
 
-        // Меню
         menuStrip = new MenuStrip();
 
-        // File
         var fileMenu = new ToolStripMenuItem("File");
         fileMenu.DropDownItems.Add("New", null, (s, e) => NewFile());
         fileMenu.DropDownItems.Add("Open...", null, (s, e) => OpenFile());
@@ -38,7 +36,6 @@ public partial class Form1 : Form
         fileMenu.DropDownItems.Add(new ToolStripSeparator());
         fileMenu.DropDownItems.Add("Exit", null, (s, e) => Close());
 
-        // Edit
         var editMenu = new ToolStripMenuItem("Edit");
         editMenu.DropDownItems.Add("Undo", null, (s, e) => editorTextBox.Undo());
         editMenu.DropDownItems.Add(new ToolStripSeparator());
@@ -50,23 +47,19 @@ public partial class Form1 : Form
         editMenu.DropDownItems.Add("Replace...", null, (s, e) => ReplaceText());
         editMenu.DropDownItems.Add("Remove extra spaces/tabs", null, (s, e) => CleanWhitespace());
 
-        // Search
         var searchMenu = new ToolStripMenuItem("Search");
         searchMenu.DropDownItems.Add("First Name Surname", null, (s, e) => FindName());
         searchMenu.DropDownItems.Add("First Surname with initials", null, (s, e) => FindInitials());
         searchMenu.DropDownItems.Add("C# keywords check", null, (s, e) => CheckKeywords());
 
-        // Format (регістр виділеного фрагмента)
         var formatMenu = new ToolStripMenuItem("Format");
         formatMenu.DropDownItems.Add("UPPERCASE", null, (s, e) => ChangeCase(CaseMode.Upper));
         formatMenu.DropDownItems.Add("lowercase", null, (s, e) => ChangeCase(CaseMode.Lower));
         formatMenu.DropDownItems.Add("iNVERT cASE", null, (s, e) => ChangeCase(CaseMode.Invert));
 
-        // Statistics
         var statsMenu = new ToolStripMenuItem("Statistics");
         statsMenu.Click += (s, e) => ShowStatistics();
 
-        // About
         var aboutMenu = new ToolStripMenuItem("About");
         aboutMenu.Click += (s, e) => MessageBox.Show(
             "Notepad\nЛабораторна робота IDZ",
@@ -79,15 +72,21 @@ public partial class Form1 : Form
         this.MainMenuStrip = menuStrip;
 
         InitializeComponent();
-    }
 
-    // File 
+        document.Attach(new TitleObserver(this));
+        document.Attach(new AutoSaveObserver(this, SaveFile));
+        document.Open(null, string.Empty);
+        editorTextBox.TextChanged += (s, e) =>
+        {
+            if (!isLoading) document.ChangeText(editorTextBox.Text);
+        };
+    }
 
     private void NewFile()
     {
-        editorTextBox.Clear();
+        SetEditorText(string.Empty);
         currentFilePath = null;
-        this.Text = "Notepad";
+        document.Open(null, string.Empty);
     }
 
     private void OpenFile()
@@ -102,9 +101,9 @@ public partial class Form1 : Form
         try
         {
             ILoader loader = FactoryProvider.GetFactory(dialog.FileName).CreateLoader();
-            editorTextBox.Text = loader.Load(dialog.FileName);
+            SetEditorText(loader.Load(dialog.FileName));
             currentFilePath = dialog.FileName;
-            this.Text = "Notepad - " + Path.GetFileName(currentFilePath);
+            document.Open(currentFilePath, editorTextBox.Text);
         }
         catch (Exception ex)
         {
@@ -130,7 +129,6 @@ public partial class Form1 : Form
         dialog.Title = "Save file";
         if (currentFilePath != null)
         {
-            // Пропонуємо поточну назву та формат
             dialog.FileName = Path.GetFileName(currentFilePath);
             dialog.FilterIndex = Path.GetExtension(currentFilePath).ToLowerInvariant() switch
             {
@@ -145,8 +143,14 @@ public partial class Form1 : Form
         if (WriteToFile(dialog.FileName))
         {
             currentFilePath = dialog.FileName;
-            this.Text = "Notepad - " + Path.GetFileName(currentFilePath);
         }
+    }
+
+    private void SetEditorText(string text)
+    {
+        isLoading = true;
+        editorTextBox.Text = text;
+        isLoading = false;
     }
 
     private bool WriteToFile(string path)
@@ -155,6 +159,7 @@ public partial class Form1 : Form
         {
             ISaver saver = FactoryProvider.GetFactory(path).CreateSaver();
             saver.Save(path, editorTextBox.Text);
+            document.Save(path);
             return true;
         }
         catch (Exception ex)
@@ -164,8 +169,6 @@ public partial class Form1 : Form
             return false;
         }
     }
-
-    // Search 
 
     private void SelectMatch(Match m, string notFoundMessage)
     {
@@ -179,21 +182,18 @@ public partial class Form1 : Form
         editorTextBox.ScrollToCaret();
     }
 
-    // 1) Два слова з великої літери, розділені рівно одним пробілом
     private void FindName()
     {
         var m = Regex.Match(editorTextBox.Text, @"(?<![\p{L} ])\p{Lu}\p{Ll}+ \p{Lu}\p{Ll}+(?![\p{L} ])");
         SelectMatch(m, "Ім'я та прізвище не знайдено.");
     }
 
-    // 2) Прізвище з ініціалами
     private void FindInitials()
     {
         var m = Regex.Match(editorTextBox.Text, @"\p{Lu}\p{Ll}+ \p{Lu}\.\p{Lu}\.");
         SelectMatch(m, "Прізвище з ініціалами не знайдено.");
     }
 
-    // 3) Ключові слова C#
     private static readonly string[] CSharpKeywords =
     {
         "bool","break","byte","case","catch","char","class","const", "double","else"
@@ -216,9 +216,6 @@ public partial class Form1 : Form
         }
     }
 
-    // Edit
-
-    // 6) Заміна однієї послідовності літер іншою
     private void ReplaceText()
     {
         using var dlg = new Form
@@ -240,7 +237,6 @@ public partial class Form1 : Form
         editorTextBox.Text = editorTextBox.Text.Replace(findBox.Text, replBox.Text);
     }
 
-    // 10) Прибрати зайві пробіли/табуляції та рядки, що складаються лише з них
     private void CleanWhitespace()
     {
         var lines = editorTextBox.Text.Split(new[] { "\r\n" }, StringSplitOptions.None);
@@ -256,11 +252,8 @@ public partial class Form1 : Form
         editorTextBox.Text = string.Join("\r\n", result);
     }
 
-    //Format
-
     private enum CaseMode { Upper, Lower, Invert }
 
-    // 7) Зміна регістру виділеного фрагмента
     private void ChangeCase(CaseMode mode)
     {
         if (editorTextBox.SelectionLength == 0)
@@ -284,8 +277,6 @@ public partial class Form1 : Form
         editorTextBox.SelectedText = changed;
         editorTextBox.Select(start, changed.Length);
     }
-
-    // Statistics
 
     private void ShowStatistics()
     {

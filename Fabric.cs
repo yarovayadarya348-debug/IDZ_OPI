@@ -44,19 +44,16 @@ public class HTMLLoader : ILoader
         string content = File.ReadAllText(path, Encoding.UTF8);
         content = content.Replace("\r\n", "\n");
 
-        // Службові блоки, вміст яких не є текстом документа
         content = Regex.Replace(content, @"<(head|script|style)\b[^>]*>.*?</\1\s*>\n?", string.Empty,
             RegexOptions.IgnoreCase | RegexOptions.Singleline);
         content = Regex.Replace(content, @"<!DOCTYPE[^>]*>\n?|</?(html|body)\b[^>]*>\n?", string.Empty,
             RegexOptions.IgnoreCase);
 
-        // Перенос рядка після </p> та <br> "поглинається", щоб не було подвійних рядків
         content = Regex.Replace(content, @"<br\s*/?>\n?", "\n", RegexOptions.IgnoreCase);
         content = Regex.Replace(content, @"</p\s*>\n?", "\n", RegexOptions.IgnoreCase);
         content = Regex.Replace(content, @"<[^>]+>", string.Empty);
         content = WebUtility.HtmlDecode(content);
 
-        // Прибираємо лише один кінцевий перенос, доданий останнім </p>
         if (content.EndsWith('\n')) content = content[..^1];
 
         return content.Replace("\n", Environment.NewLine);
